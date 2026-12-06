@@ -1,0 +1,30 @@
+import pandas as pd
+from pathlib import Path
+
+split_types = ["train", "val"]
+dataset_splits = ["A", "B", "C"]
+
+total_train_length = 0
+total_val_length = 0
+
+for split_type in split_types:
+    for dataset_split in dataset_splits:
+        if split_type == "val" and dataset_split == "C":
+            break
+
+        dataset_path = Path(rf"data\whale_dataset\dataset\clips\dataset_{dataset_split}\{split_type}\annotations_{dataset_split}_{split_type}.csv")
+
+        # Load the CSV file into a DataFrame
+        df = pd.read_csv(dataset_path)
+        df_length = len(df)
+
+        # Display the length of each dataset
+        print(f"{split_type} {dataset_split} length: {df_length}")
+
+        if split_type == "train":
+            total_train_length += df_length
+        else:
+            total_val_length += df_length
+
+print(f"\nTrain length: {total_train_length}")
+print(f"Val length: {total_val_length}")
