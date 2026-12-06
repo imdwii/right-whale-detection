@@ -28,7 +28,13 @@ for split_type in split_types:
         print(f"Total count for non-upcalls: {total_non_upcall_count}")
         print(f"Total count for upcalls: {total_upcall_count}")
 
-        print(f"The split percentage for upcalls and non-upcalls is: {total_non_upcall_count/df_length*100:.0f}% non-upcalls and {total_upcall_count/df_length*100:.0f}% upcalls\n")
+        print(f"The split percentage for upcalls and non-upcalls is: {total_non_upcall_count/df_length*100:.0f}% non-upcalls and {total_upcall_count/df_length*100:.0f}% upcalls")
+
+        print("SNR Statistics:")
+        mean = df["snr"].mean()
+        median = df["snr"].median()
+        iqr = df["snr"].quantile(0.75) - df["snr"].quantile(0.25)
+        print(f"Mean: {mean:.2f} | Median: {median:.2f} | IQR: {iqr:.2f}\n")
 
         if split_type == "train":
             total_train_length += df_length
