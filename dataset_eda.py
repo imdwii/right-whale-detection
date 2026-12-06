@@ -15,7 +15,7 @@ for split_type in split_types:
         dataset_path = Path(rf"data\whale_dataset\dataset\clips\dataset_{dataset_split}\{split_type}\annotations_{dataset_split}_{split_type}.csv")
 
         # Load the CSV file into a DataFrame
-        df = pd.read_csv(dataset_path)
+        df = pd.read_csv(dataset_path, sep=";")
         df_length = len(df)
 
         # Display the length of each dataset
