@@ -21,9 +21,14 @@ for split_type in split_types:
         # Display the length of each dataset
         print(f"{split_type} {dataset_split} length: {df_length}")
 
+        total_non_upcall_count = (df['label'] == 0).sum()
+        total_upcall_count = (df['label'] == 1).sum()
+
         # Display total class counts
-        print(f"Total count for non-upcalls: {(df['label'] == 0).sum()}")
-        print(f"Total count for upcalls: {(df['label'] == 1).sum()}\n")
+        print(f"Total count for non-upcalls: {total_non_upcall_count}")
+        print(f"Total count for upcalls: {total_upcall_count}")
+
+        print(f"The split percentage for upcalls and non-upcalls is: {total_non_upcall_count/df_length*100:.0f}% non-upcalls and {total_upcall_count/df_length*100:.0f}% upcalls\n")
 
         if split_type == "train":
             total_train_length += df_length
