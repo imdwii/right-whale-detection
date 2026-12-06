@@ -21,10 +21,14 @@ for split_type in split_types:
         # Display the length of each dataset
         print(f"{split_type} {dataset_split} length: {df_length}")
 
+        # Display total class counts
+        print(f"Total count for non-upcalls: {(df['label'] == 0).sum()}")
+        print(f"Total count for upcalls: {(df['label'] == 1).sum()}\n")
+
         if split_type == "train":
             total_train_length += df_length
         else:
             total_val_length += df_length
 
-print(f"\nTrain length: {total_train_length}")
+print(f"Train length: {total_train_length}")
 print(f"Val length: {total_val_length}")
