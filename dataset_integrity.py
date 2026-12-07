@@ -28,7 +28,7 @@ for split_type in split_types:
 
         audio_clip_path = Path(rf"data\whale_dataset\dataset\clips\dataset_{dataset_split}\{split_type}\audio\{clip_name}")
 
-        y, sr = librosa.load(audio_clip_path, sr=None, mono=False)
+        y, sr = librosa.load(audio_clip_path, sr=None, mono=True)
 
         # Check if there are 3000 samples in each clip
         sample_count.append(y.shape[-1] == 3000)
