@@ -63,7 +63,7 @@ class NARWResNet18(nn.Module):
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         return self.backbone(x)
 
-    class CNN2D(nn.Module):
+class CNN2D(nn.Module):
         def __init__(
             self,
             in_channels: int = 1,
