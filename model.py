@@ -4,13 +4,20 @@ import torchaudio.transforms as T
 from torchvision.models import resnet18
 
 class LogSpecPreprocessor(nn.Module):
-    def __init__(self, n_fft: int = 256, hop_length: int = 32):
+    def __init__(
+        self, 
+        n_fft: int = 256, 
+        hop_length: int = 32, 
+        freq_mask_param: int = 10,
+        time_mask_param: int = 12,
+        use_frame_median: bool = True,
+    ):
         super().__init__()
         self.spec = T.Spectrogram(n_fft=n_fft, hop_length=hop_length, power=2.0)
-        # Apply 2 light frequency masks (<= 39 Hz each) and 1 short time mask (<= 384 ms)
-        self.freq_mask_1 = T.FrequencyMasking(freq_mask_param=10, iid_masks=True)
-        self.freq_mask_2 = T.FrequencyMasking(freq_mask_param=8, iid_masks=True)
-        self.time_mask = T.TimeMasking(time_mask_param=12, iid_masks=True)
+        self.freq_mask_1 = T.FrequencyMasking(freq_mask_param=freq_mask_param, iid_masks=True)
+        self.freq_mask_2 = T.FrequencyMasking(freq_mask_param=max(2, freq_mask_param - 2), iid_masks=True)
+        self.time_mask = T.TimeMasking(time_mask_param=time_mask_param, iid_masks=True)
+        self.use_frame_median = use_frame_median
 
     def forward(self, waveforms: torch.Tensor) -> torch.Tensor:
         # Waveforms: (B, 3000) -> S: (B, 129, 94)
@@ -22,6 +29,10 @@ class LogSpecPreprocessor(nn.Module):
         mean = S_db.mean(dim=-1, keepdim=True)
         std = S_db.std(dim=-1, keepdim=True) + 1e-6
         S_norm = (S_db - mean) / std
+
+        if self.use_frame_median:
+            frame_median = S_norm.median(dim=1, keepdim=True).values
+            S_norm = S_norm - frame_median
 
         # Add channel dim: (B, 1, 129, 94)
         S_norm = S_norm.unsqueeze(1)
