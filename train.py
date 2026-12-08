@@ -81,14 +81,23 @@ def evaluate_stratified(
 
     metrics["macro_ds_pr_auc"] = float(np.mean(ds_pr_aucs)) if ds_pr_aucs else metrics["overall_pr_auc"]
 
-    # Stratified by SNR bin (positives in bin vs. all validation negatives)
+    # Split validation predictions into negative (non-whale) and positive (upcall) subsets
     neg = res[res["label"] == 0]
     pos = res[res["label"] == 1]
+
+    # Separate hard-negative evaluation on loud non-whale transients
+    hard_neg = neg[neg["snr"] > 10.0]
+    if len(hard_neg) > 0:
+        metrics["hard_neg_gt_10dB_fpr"] = float((hard_neg["prob"] >= threshold).mean())
+        metrics["hard_neg_gt_10dB_mean_prob"] = float(hard_neg["prob"].mean())
+        
+    # Stratified by SNR bin
     snr_bins = [
         ("lt_0dB", pos[pos["snr"] < 0]),
         ("0_to_5dB", pos[(pos["snr"] >= 0) & (pos["snr"] <= 5)]),
         ("gt_5dB", pos[pos["snr"] > 5]),
     ]
+    
     for bin_name, pos_sub in snr_bins:
         if len(pos_sub) > 0:
             eval_df = pd.concat([pos_sub, neg], ignore_index=True)
