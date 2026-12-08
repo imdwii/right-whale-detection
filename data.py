@@ -11,10 +11,15 @@ def load_split_metadata(base_dir: Path, split: str = "train") -> pd.DataFrame:
     for ds in ["A", "B", "C"]:
         split_dir = base_dir / f"dataset_{ds}" / split
         csv_path = split_dir / f"annotations_{ds}_{split}.csv"
+        if not csv_path.exists():
+            print(f"[Info] Skipping {ds}/{split}: {csv_path} not found.")
+            continue
         df = pd.read_csv(csv_path, sep=";")
         df["dataset"] = ds
         df["filepath"] = df["clip_name"].apply(lambda f: str(split_dir / "audio" / f))
         frames.append(df)
+    if not frames:
+        raise FileNotFoundError(f"No annotation CSVs found for split='{split}' under {base_dir}")
     return pd.concat(frames, ignore_index=True)
 
 class NARWClipDataset(Dataset):
