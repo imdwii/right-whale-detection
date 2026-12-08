@@ -39,9 +39,10 @@ soundfile==0.14.0
 soxr==1.2.0
 sympy==1.14.0
 threadpoolctl==3.8.0
-torch==2.15.0+cu132
-torchaudio==2.11.1+cu132
-torchvision==0.29.2+cu132
+torch==2.15.0
+torchaudio==2.11.1
+torchvision==0.29.2
 typing_extensions==4.16.0
 tzdata==2026.6
 urllib3==2.8.0
+wandb
