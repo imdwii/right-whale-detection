@@ -1,7 +1,7 @@
-
 import torch
 import torch.nn as nn
 import torchaudio.transforms as T
+from torchvision.models import resnet18
 
 class LogSpecPreprocessor(nn.Module):
     def __init__(self, n_fft: int = 256, hop_length: int = 32):
@@ -33,3 +33,21 @@ class LogSpecPreprocessor(nn.Module):
             S_norm = self.time_mask(S_norm)
 
         return S_norm
+
+class NARWResNet18(nn.Module):
+    def __init__(self, dropout: float = 0.3):
+        super().__init__()
+        backbone = resnet18(weights=None)
+        # Replace 7x7 stride-2 ImageNet stem with 3x3 stride-1 conv for 1-channel 129x94 spectrograms
+        backbone.conv1 = nn.Conv2d(1, 64, kernel_size=3, stride=1, padding=1, bias=False)
+        backbone.maxpool = nn.Identity()
+
+        in_features = backbone.fc.in_features
+        backbone.fc = nn.Sequential(
+            nn.Dropout(p=dropout),
+            nn.Linear(in_features, 1),
+        )
+        self.backbone = backbone
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        return self.backbone(x)
