@@ -62,3 +62,69 @@ class NARWResNet18(nn.Module):
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         return self.backbone(x)
+
+    class CNN2D(nn.Module):
+        def __init__(
+            self,
+            in_channels: int = 1,
+            conv_channels: list[int] = (16, 32, 64),
+            kernel_size: int = 3,
+            pool_size: int = 2,
+            adaptive_pool_size: int = 4,
+            hidden_dim: int = 128,
+            dropout: float = 0.3,
+            use_batch_norm: bool = True,
+        ):
+            super().__init__()
+
+            layers = []
+            current_channels = in_channels
+
+            # Build convolutional layers
+            for out_channels in conv_channels:
+
+                layers.append(
+                    nn.Conv2d(
+                        in_channels=current_channels,
+                        out_channels=out_channels,
+                        kernel_size=kernel_size,
+                        padding="same"
+                    )
+                )
+
+                if use_batch_norm:
+                    layers.append(nn.BatchNorm2d(out_channels))
+
+                layers.append(nn.ReLU())
+                layers.append(nn.MaxPool2d(pool_size))
+
+                current_channels = out_channels
+
+            # Standardize final feature map dimensions
+            layers.append(
+                nn.AdaptiveAvgPool2d(
+                    (adaptive_pool_size, adaptive_pool_size)
+                )
+            )
+
+            self.features = nn.Sequential(*layers)
+
+            # Calculate flattened feature size
+            flattened_size = (
+                current_channels * adaptive_pool_size ** 2
+            )
+
+            # Classification layers
+            self.classifier = nn.Sequential(
+                nn.Flatten(),
+                nn.Linear(flattened_size, hidden_dim),
+                nn.ReLU(),
+                nn.Dropout(dropout),
+                nn.Linear(hidden_dim, 1)
+            )
+
+        def forward(self, x: torch.Tensor) -> torch.Tensor:
+            x = self.features(x)
+            x = self.classifier(x)
+
+            return x
