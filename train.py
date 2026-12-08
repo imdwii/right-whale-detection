@@ -1,4 +1,5 @@
 import random
+import wandb
 from pathlib import Path
 import numpy as np
 import pandas as pd
@@ -9,6 +10,22 @@ from torch.utils.data import DataLoader
 
 from data import NARWClipDataset, load_split_metadata
 from model import LogSpecPreprocessor, NARWResNet18
+
+DEFAULT_CONFIG = {
+    "epochs": 25,
+    "batch_size": 64,
+    "lr": 1e-3,
+    "weight_decay": 1e-4,
+    "dropout": 0.3,
+    "hop_length": 32,
+    "max_shift_s": 0.65,
+    "noise_mix_prob": 0.65,
+    "snr_min": -9.0,
+    "snr_max": 4.0,
+    "freq_mask_param": 10,
+    "time_mask_param": 12,
+    "use_frame_median": True,
+}
 
 def seed_everything(seed: int = 42):
     random.seed(seed)
@@ -83,12 +100,12 @@ def evaluate_stratified(
 def train_model(
     data_root: Path = Path("data/whale_dataset/dataset/clips"),
     checkpoint_dir: Path = Path("checkpoints"),
-    epochs: int = 25,
-    batch_size: int = 64,
-    lr: float = 1e-3,
     num_workers: int = 0,
     seed: int = 42,
 ):
+    run = wandb.init(project="narw-upcall-detection", config=DEFAULT_CONFIG)
+    cfg = wandb.config
+
     seed_everything(seed)
     checkpoint_dir.mkdir(parents=True, exist_ok=True)
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
@@ -101,28 +118,39 @@ def train_model(
     n_neg = int((train_df["label"] == 0).sum())
     print(f"Train clips: {len(train_df)} (pos={n_pos}, neg={n_neg}) | Val clips: {len(val_df)}")
 
-    train_ds = NARWClipDataset(train_df, is_train=True)
+    train_ds = NARWClipDataset(
+        train_df,
+        is_train=True,
+        max_shift_s=cfg.max_shift_s,
+        noise_mix_prob=cfg.noise_mix_prob,
+        snr_range=(cfg.snr_min, cfg.snr_max),
+    )
     val_ds = NARWClipDataset(val_df, is_train=False)
 
     train_loader = DataLoader(
-        train_ds, batch_size=batch_size, shuffle=True, num_workers=num_workers, pin_memory=True
+        train_ds, batch_size=cfg.batch_size, shuffle=True, num_workers=num_workers, pin_memory=True
     )
     val_loader = DataLoader(
-        val_ds, batch_size=batch_size, shuffle=False, num_workers=num_workers, pin_memory=True
+        val_ds, batch_size=cfg.batch_size, shuffle=False, num_workers=num_workers, pin_memory=True
     )
 
-    preprocessor = LogSpecPreprocessor(n_fft=256, hop_length=32).to(device)
-    model = NARWResNet18(dropout=0.3).to(device)
+    preprocessor = LogSpecPreprocessor(
+        n_fft=256, 
+        hop_length=cfg.hop_length,
+        freq_mask_param=cfg.freq_mask_param,
+        time_mask_param=cfg.time_mask_param,
+        use_frame_median=cfg.use_frame_median,
+    ).to(device)
+    model = NARWResNet18(dropout=cfg.dropout).to(device)
 
     pos_weight = torch.tensor([n_neg / max(n_pos, 1)], dtype=torch.float32, device=device)
     criterion = nn.BCEWithLogitsLoss(pos_weight=pos_weight)
-    optimizer = torch.optim.AdamW(model.parameters(), lr=lr, weight_decay=1e-4)
-    scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=epochs)
+    optimizer = torch.optim.AdamW(model.parameters(), lr=cfg.lr, weight_decay=cfg.weight_decay)
+    scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=cfg.epochs)
 
-    best_macro_pr_auc = -1.0
-    history = []
+    best_sweep_score = -1.0
 
-    for epoch in range(1, epochs + 1):
+    for epoch in range(1, cfg.epochs + 1):
         model.train()
         preprocessor.train()
         running_loss = 0.0
@@ -144,36 +172,35 @@ def train_model(
         train_loss = running_loss / len(train_ds)
 
         val_metrics = evaluate_stratified(model, preprocessor, val_loader, device)
-        val_metrics["epoch"] = epoch
-        val_metrics["train_loss"] = train_loss
-        history.append(val_metrics)
+        lt_0db = val_metrics.get("snr_lt_0dB_pr_auc", 0.0)
+        sweep_score = 0.7 * val_metrics["macro_ds_pr_auc"] + 0.3 * lt_0db
 
-        ds_summary = ", ".join(
-            f"{ds}={val_metrics[f'ds_{ds}_pr_auc']:.3f}"
-            for ds in ["A", "B", "C"]
-            if f"ds_{ds}_pr_auc" in val_metrics
-        )
+        log_payload = {
+            "epoch": epoch,
+            "train_loss": train_loss,
+            "lr": scheduler.get_last_lr()[0],
+            "sweep_score": sweep_score,
+            **val_metrics,
+        }
+        wandb.log(log_payload, step=epoch)
 
-        print(
-            f"Epoch {epoch:02d}/{epochs:02d} | Loss: {train_loss:.4f} | "
-            f"Macro Val PR-AUC: {val_metrics['macro_ds_pr_auc']:.4f} ({ds_summary}) | "
-            f"SNR<0dB PR-AUC: {val_metrics.get('snr_lt_0dB_pr_auc', 0):.3f}"
-        )
-
-        if val_metrics["macro_ds_pr_auc"] > best_macro_pr_auc:
-            best_macro_pr_auc = val_metrics["macro_ds_pr_auc"]
+        if sweep_score > best_sweep_score:
+            best_sweep_score = sweep_score
+            wandb.run.summary["best_sweep_score"] = best_sweep_score
+            wandb.run.summary["best_macro_ds_pr_auc"] = val_metrics["macro_ds_pr_auc"]
+            wandb.run.summary["best_snr_lt_0dB_pr_auc"] = lt_0db
             torch.save(
                 {
                     "epoch": epoch,
+                    "config": dict(cfg),
                     "model_state_dict": model.state_dict(),
                     "preprocessor_state_dict": preprocessor.state_dict(),
                     "val_metrics": val_metrics,
                 },
-                checkpoint_dir / "best_resnet18_narw.pt",
+                checkpoint_dir / f"best_resnet18_{run.id}.pt",
             )
 
-    pd.DataFrame(history).to_csv(checkpoint_dir / "training_history.csv", index=False)
-    print(f"Done. Best Macro Deployment PR-AUC: {best_macro_pr_auc:.4f}")
+    wandb.finish()
 
 if __name__ == "__main__":
     # Note: On Windows, if num_workers > 0 causes multiprocessing issues, set num_workers=0
