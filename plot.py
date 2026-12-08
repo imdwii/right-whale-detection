@@ -11,6 +11,7 @@ def plot_domain_shift_and_timing(
     df: pd.DataFrame,
     sr: int = 1000,
     max_per_group: int = 300,
+    seed: int = 42,
 ):
     df = df.copy()
 
@@ -22,8 +23,10 @@ def plot_domain_shift_and_timing(
 
     # Plot mean power spectral density (PSD) of non-upcalls across A, B, C
     ax_psd = axes[0]
-    sub = df[(df["label"] == 0)].head(max_per_group)
+    neg_all = df[df["label"] == 0]
+    sub = neg_all.sample(min(max_per_group, len(neg_all)), random_state=seed)
     psds = []
+    freqs = None
     for fname in sub["clip_name"]:
         y = load_fixed_clip(audio_dir / fname, target_sr=sr, target_samples=3000)
         freqs, pxx = welch(y, fs=sr, nperseg=256)
@@ -44,7 +47,8 @@ def plot_domain_shift_and_timing(
 
     # Plot peak energy timing offset in whale upcalls
     ax_time = axes[1]
-    pos_df = df[df["label"] == 1].head(max_per_group * 3)
+    pos_all = df[df["label"] == 1]
+    pos_df = pos_all.sample(min(max_per_group * 3, len(pos_all)), random_state=seed)
     peak_times = []
 
     freqs_stft = librosa.fft_frequencies(sr=sr, n_fft=256)
@@ -69,7 +73,7 @@ def plot_domain_shift_and_timing(
     plt.tight_layout()
     plt.savefig(f"images/eda_domain_shift_timing_dataset_{dataset_letter}.png", dpi=150)
 
-def plot_clip_spectrogram_grid(audio_dir: Path, df: pd.DataFrame, sr: int = 1000):
+def plot_clip_spectrogram_grid(audio_dir: Path, df: pd.DataFrame, sr: int = 1000, seed: int = 42,):
     # Extract dataset letter
     dataset_letter = df["clip_name"].str.split("_").str[0].iloc[0]
 
@@ -78,7 +82,8 @@ def plot_clip_spectrogram_grid(audio_dir: Path, df: pd.DataFrame, sr: int = 1000
     low_snr = pos.sort_values("snr", ascending=True).head(4)
 
     # Rank non-upcalls by energy in the 50–250 Hz upcall band to distinguish between definitive non-upcalls
-    neg = df[df["label"] == 0].sample(min(400, (df["label"] == 0).sum()), random_state=42).copy()
+    neg_all = df[df["label"] == 0]
+    neg = neg_all.sample(min(400, len(neg_all)), random_state=seed).copy()
     freqs = librosa.fft_frequencies(sr=sr, n_fft=256)
     band_mask = (freqs >= 50) & (freqs <= 250)
 
@@ -141,3 +146,4 @@ for dataset_split in dataset_splits:
 
     plot_domain_shift_and_timing(audio_clip_path, df)
     plot_clip_spectrogram_grid(audio_clip_path, df)
+plt.show()
