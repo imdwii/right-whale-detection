@@ -125,7 +125,11 @@ def train_model(
     num_workers: int = 0,
     seed: int = 42,
 ):
-    run = wandb.init(project="narw-upcall-detection", config=DEFAULT_CONFIG)
+    run = wandb.init(
+    project="right-whale-detection",
+    config=DEFAULT_CONFIG
+)
+
     cfg = wandb.config
 
     seed_everything(seed)
