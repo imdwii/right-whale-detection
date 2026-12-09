@@ -25,3 +25,10 @@ py -3.12 -m venv .venv
 .venv\Scripts\Activate.ps1
 python -m pip install -r requirements.txt
 ```
+
+### Run sweep
+Run the command below with with .yaml file with the info of the model and sweep you want to run 
+
+``` bash
+python run_sweep.py --config sweep.yaml
+```
