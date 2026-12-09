@@ -9,19 +9,41 @@ from sklearn.metrics import average_precision_score, f1_score, roc_auc_score
 from torch.utils.data import DataLoader
 
 from data import NARWClipDataset, load_split_metadata
-from model import LogSpecPreprocessor, NARWResNet18
+from model import LogSpecPreprocessor, NARWResNet18, CNN2D
 
 DEFAULT_CONFIG = {
-    "epochs": 25,
-    "batch_size": 64,
+    # Model selection
+    "model": "cnn2d",
+
+    "epochs": 20,
+    "batch_size": 32,
     "lr": 1e-3,
     "weight_decay": 1e-4,
+
+    "n_fft": 256,
     "dropout": 0.3,
     "hop_length": 32,
     "max_shift_s": 0.65,
     "noise_mix_prob": 0.65,
     "snr_min": -9.0,
     "snr_max": 4.0,
+    "freq_mask_param": 10,
+    "time_mask_param": 12,
+    "use_frame_median": True,
+
+    # CNN architecture
+    "in_channels": 1,
+    "conv_channels": [16, 32, 64],
+    "kernel_size": 3,
+    "pool_size": 2,
+    "adaptive_pool_size": 4,
+    "hidden_dim": 128,
+    "dropout": 0.3,
+    "use_batch_norm": True,
+
+     # Spectrogram parameters
+    "n_fft": 256,
+    "hop_length": 32,
     "freq_mask_param": 10,
     "time_mask_param": 12,
     "use_frame_median": True,
@@ -112,7 +134,11 @@ def train_model(
     num_workers: int = 0,
     seed: int = 42,
 ):
-    run = wandb.init(project="narw-upcall-detection", config=DEFAULT_CONFIG)
+    run = wandb.init(
+    project="right-whale-detection",
+    config=DEFAULT_CONFIG
+)
+
     cfg = wandb.config
 
     seed_everything(seed)
@@ -144,13 +170,34 @@ def train_model(
     )
 
     preprocessor = LogSpecPreprocessor(
-        n_fft=256, 
+        n_fft=cfg.n_fft, 
         hop_length=cfg.hop_length,
         freq_mask_param=cfg.freq_mask_param,
         time_mask_param=cfg.time_mask_param,
         use_frame_median=cfg.use_frame_median,
     ).to(device)
-    model = NARWResNet18(dropout=cfg.dropout).to(device)
+    if cfg.model == "cnn2d":
+
+        model = CNN2D(
+        in_channels=cfg.in_channels,
+        conv_channels=cfg.conv_channels,
+        kernel_size=cfg.kernel_size,
+        pool_size=cfg.pool_size,
+        adaptive_pool_size=cfg.adaptive_pool_size,
+        hidden_dim=cfg.hidden_dim,
+        dropout=cfg.dropout,
+        use_batch_norm=cfg.use_batch_norm,
+    ).to(device)
+
+    elif cfg.model == "resnet18":
+          model = NARWResNet18(
+        dropout=cfg.dropout
+    ).to(device)
+
+    else:
+        raise ValueError(f"Unknown model: {cfg.model}")
+
+    
 
     pos_weight = torch.tensor([n_neg / max(n_pos, 1)], dtype=torch.float32, device=device)
     criterion = nn.BCEWithLogitsLoss(pos_weight=pos_weight)
@@ -164,7 +211,7 @@ def train_model(
         preprocessor.train()
         running_loss = 0.0
 
-        for batch in train_loader:
+        for batch_idx, batch in enumerate(train_loader):
             wav = batch["waveform"].to(device, non_blocking=True)
             labels = batch["label"].to(device, non_blocking=True)
 
@@ -176,6 +223,13 @@ def train_model(
             optimizer.step()
 
             running_loss += loss.item() * len(labels)
+            
+            if (batch_idx + 1) % 100 == 0:
+                print(
+                    f"Epoch [{epoch}/{cfg.epochs}] | "
+                    f"Batch [{batch_idx + 1}/{len(train_loader)}] | "
+                    f"Loss: {loss.item():.4f}"
+                )
 
         scheduler.step()
         train_loss = running_loss / len(train_ds)
@@ -206,8 +260,8 @@ def train_model(
                     "preprocessor_state_dict": preprocessor.state_dict(),
                     "val_metrics": val_metrics,
                 },
-                checkpoint_dir / f"best_resnet18_{run.id}.pt",
-            )
+                    checkpoint_dir / f"best_{cfg.model}_{run.id}.pt"            )
+        
 
     wandb.finish()
 
