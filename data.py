@@ -32,6 +32,7 @@ class NARWClipDataset(Dataset):
         max_shift_s: float = 0.65,
         noise_mix_prob: float = 0.5,
         snr_range: tuple[float, float] = (-8.0, 6.0),
+        cache_in_ram: bool = True,
     ):
         self.df = df.reset_index(drop=True)
         self.sr = sr
@@ -50,14 +51,27 @@ class NARWClipDataset(Dataset):
             for ds, sub in self.df.groupby("dataset")
         }
 
-    def _load_filtered(self, path: str) -> np.ndarray:
+        self.cache_in_ram = cache_in_ram
+        self.audio_cache: dict[str, np.ndarray] = {}
+        if self.cache_in_ram:
+            unique_paths = self.df["filepath"].unique()
+            for p in unique_paths:
+                self.audio_cache[p] = self._read_and_filter(p)
+
+    def _read_and_filter(self, path: str) -> np.ndarray:
+        """Reads from disk, enforces 3,000 samples, and applies zero-phase Butterworth bandpass."""
         y, _ = librosa.load(path, sr=self.sr, mono=True)
         if len(y) > self.target_samples:
             y = y[: self.target_samples]
         elif len(y) < self.target_samples:
             y = np.pad(y, (0, self.target_samples - len(y)))
-        y = sosfiltfilt(self.sos, y).astype(np.float32)
-        return y
+        return sosfiltfilt(self.sos, y).astype(np.float32)
+
+    def _load_filtered(self, path: str) -> np.ndarray:
+        """Returns a fresh copy from RAM cache if enabled, otherwise reads from disk."""
+        if path in self.audio_cache:
+            return self.audio_cache[path].copy()
+        return self._read_and_filter(path)
 
     def _time_shift(self, y: np.ndarray) -> np.ndarray:
         shift = np.random.randint(-self.max_shift_samples, self.max_shift_samples + 1)
