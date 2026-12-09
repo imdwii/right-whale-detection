@@ -142,7 +142,7 @@ def train_model(
     cli_overrides: dict | None = None,
 ):
     merged_defaults = {**DEFAULT_CONFIG, **(cli_overrides or {})}
-    run = wandb.init(project="right-whale-detection", config=DEFAULT_CONFIG)
+    run = wandb.init(project="right-whale-detection", config=merged_defaults)
     cfg = wandb.config
 
     seed_everything(seed)
@@ -212,7 +212,7 @@ def train_model(
         preprocessor.train()
         running_loss = 0.0
 
-        for batch_idx, batch in enumerate(train_loader):
+        for batch in enumerate(train_loader):
             wav = batch["waveform"].to(device, non_blocking=True)
             labels = batch["label"].to(device, non_blocking=True)
 
@@ -229,13 +229,6 @@ def train_model(
             scaler.update()
 
             running_loss += loss.item() * len(labels)
-            
-            if (batch_idx + 1) % 100 == 0:
-                print(
-                    f"Epoch [{epoch}/{cfg.epochs}] | "
-                    f"Batch [{batch_idx + 1}/{len(train_loader)}] | "
-                    f"Loss: {loss.item():.4f}"
-                )
 
         scheduler.step()
         train_loss = running_loss / len(train_ds)
