@@ -122,7 +122,7 @@ def train_model(
     cli_overrides: dict | None = None,
 ):
     merged_defaults = {**DEFAULT_CONFIG, **(cli_overrides or {})}
-    run = wandb.init(project="narw-upcall-detection", config=DEFAULT_CONFIG)
+    run = wandb.init(project="right-whale-detection", config=DEFAULT_CONFIG)
     cfg = wandb.config
 
     seed_everything(seed)
