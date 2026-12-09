@@ -187,29 +187,29 @@ class NARWAST(nn.Module):
         return self.head(cls_out)
 
 MODEL_REGISTRY = {
-    "resnet18": lambda cfg: NARWResNet18(dropout=cfg.dropout),
+    "resnet18": lambda cfg: NARWResNet18(dropout=getattr(cfg, "dropout", 0.3)),
     "ast": lambda cfg: NARWAST(
-        embed_dim=cfg.get("ast_embed_dim", 192),
-        num_heads=cfg.get("ast_num_heads", 4),
-        num_layers=cfg.get("ast_num_layers", 4),
-        patch_size=cfg.get("ast_patch_size", 16),
-        patch_stride=cfg.get("ast_patch_stride", 12),
-        dropout=cfg.dropout,
+        embed_dim=getattr(cfg, "ast_embed_dim", 192),
+        num_heads=getattr(cfg, "ast_num_heads", 4),
+        num_layers=getattr(cfg, "ast_num_layers", 4),
+        patch_size=getattr(cfg, "ast_patch_size", 16),
+        patch_stride=getattr(cfg, "ast_patch_stride", 12),
+        dropout=getattr(cfg, "dropout", 0.2),
     ),
     "cnn2d": lambda cfg: CNN2D(
-        in_channels=cfg.get("in_channels", 1),
-        conv_channels=cfg.get("conv_channels", [16, 32, 64]),
-        kernel_size=cfg.get("kernel_size", 3),
-        pool_size=cfg.get("pool_size", 2),
-        adaptive_pool_size=cfg.get("adaptive_pool_size", 4),
-        hidden_dim=cfg.get("hidden_dim", 128),
-        dropout=cfg.dropout,
-        use_batch_norm=cfg.get("use_batch_norm", True),
-    ), 
+        in_channels=getattr(cfg, "in_channels", 1),
+        conv_channels=getattr(cfg, "conv_channels", [16, 32, 64]),
+        kernel_size=getattr(cfg, "kernel_size", 3),
+        pool_size=getattr(cfg, "pool_size", 2),
+        adaptive_pool_size=getattr(cfg, "adaptive_pool_size", 4),
+        hidden_dim=getattr(cfg, "hidden_dim", 128),
+        dropout=getattr(cfg, "dropout", 0.3),
+        use_batch_norm=getattr(cfg, "use_batch_norm", True),
+    ),
 }
 
 def build_model(cfg) -> nn.Module:
-    arch = cfg.model_arch.lower()
+    arch = getattr(cfg, "model_arch", "resnet18").lower()
     if arch not in MODEL_REGISTRY:
         raise ValueError(f"Unknown model_arch='{arch}'. Available: {list(MODEL_REGISTRY.keys())}")
     return MODEL_REGISTRY[arch](cfg)
