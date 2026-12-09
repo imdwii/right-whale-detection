@@ -18,7 +18,9 @@ DEFAULT_CONFIG = {
     "batch_size": 64,
     "lr": 5e-4,
     "weight_decay": 1e-4,
-    "dropout": 0.25,
+
+    "n_fft": 256,
+    "dropout": 0.3,
     "hop_length": 32,
     "max_shift_s": 0.65,
     "noise_mix_prob": 0.65,
@@ -27,6 +29,24 @@ DEFAULT_CONFIG = {
     "freq_mask_param": 10,
     "time_mask_param": 12,
     "use_frame_median": True,
+
+    # CNN architecture
+    "in_channels": 1,
+    "conv_channels": [16, 32, 64],
+    "kernel_size": 3,
+    "pool_size": 2,
+    "adaptive_pool_size": 4,
+    "hidden_dim": 128,
+    "dropout": 0.3,
+    "use_batch_norm": True,
+
+     # Spectrogram parameters
+    "n_fft": 256,
+    "hop_length": 32,
+    "freq_mask_param": 10,
+    "time_mask_param": 12,
+    "use_frame_median": True,
+
     # AST-specific parameters
     "ast_embed_dim": 192,
     "ast_num_heads": 4,
@@ -156,7 +176,7 @@ def train_model(
     )
 
     preprocessor = LogSpecPreprocessor(
-        n_fft=256, 
+        n_fft=cfg.n_fft, 
         hop_length=cfg.hop_length,
         freq_mask_param=cfg.freq_mask_param,
         time_mask_param=cfg.time_mask_param,
@@ -192,7 +212,7 @@ def train_model(
         preprocessor.train()
         running_loss = 0.0
 
-        for batch in train_loader:
+        for batch_idx, batch in enumerate(train_loader):
             wav = batch["waveform"].to(device, non_blocking=True)
             labels = batch["label"].to(device, non_blocking=True)
 
@@ -209,6 +229,13 @@ def train_model(
             scaler.update()
 
             running_loss += loss.item() * len(labels)
+            
+            if (batch_idx + 1) % 100 == 0:
+                print(
+                    f"Epoch [{epoch}/{cfg.epochs}] | "
+                    f"Batch [{batch_idx + 1}/{len(train_loader)}] | "
+                    f"Loss: {loss.item():.4f}"
+                )
 
         scheduler.step()
         train_loss = running_loss / len(train_ds)

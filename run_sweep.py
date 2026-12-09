@@ -20,13 +20,5 @@ if __name__ == "__main__":
     with open(args.config) as f:
         sweep_config = yaml.safe_load(f)
 
-    sweep_id = wandb.sweep(
-        sweep_config,
-        project="right-whale-detection"
-    )
-
-    wandb.agent(
-        sweep_id,
-        function=train_model,
-        count=args.count
-    )
+sweep_id = wandb.sweep(sweep_config, project="right-whale-detection")
+wandb.agent(sweep_id, function=train_model, count=20)
