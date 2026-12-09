@@ -4,9 +4,10 @@ import numpy as np
 
 def load_fixed_clip(fpath: Path, target_sr: int = 1000, target_samples: int = 3000) -> np.ndarray:
     y, _ = librosa.load(fpath, sr=target_sr, mono=True)
-    # 
+    # Truncate samples if # of samples is greater than 3000
     if len(y) > target_samples:
         y = y[:target_samples]
+    # Pad samples if # of samples is less than 3000
     elif len(y) < target_samples:
         y = np.pad(y, (0, target_samples - len(y)), mode="constant")
     return y
