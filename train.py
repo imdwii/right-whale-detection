@@ -9,11 +9,11 @@ from sklearn.metrics import average_precision_score, f1_score, roc_auc_score
 from torch.utils.data import DataLoader
 
 from data import NARWClipDataset, load_split_metadata
-from model import LogSpecPreprocessor, NARWResNet18, CNN2D
+from model import LogSpecPreprocessor, NARWResNet18, CNN2D, CRNN
 
 DEFAULT_CONFIG = {
     # Model selection
-    "model": "cnn2d",
+    "model": "crnn",
 
     "epochs": 20,
     "batch_size": 32,
@@ -40,6 +40,12 @@ DEFAULT_CONFIG = {
     "hidden_dim": 128,
     "dropout": 0.3,
     "use_batch_norm": True,
+
+    # CRNN parameters
+    "freq_pool_size": 4,
+    "gru_hidden_size": 64,
+    "gru_layers": 1,
+    "bidirectional": True,
 
      # Spectrogram parameters
     "n_fft": 256,
@@ -185,6 +191,19 @@ def train_model(
         pool_size=cfg.pool_size,
         adaptive_pool_size=cfg.adaptive_pool_size,
         hidden_dim=cfg.hidden_dim,
+        dropout=cfg.dropout,
+        use_batch_norm=cfg.use_batch_norm,
+    ).to(device)
+
+    elif cfg.model == "crnn":
+        model = CRNN(
+        in_channels=cfg.in_channels,
+        conv_channels=cfg.conv_channels,
+        kernel_size=cfg.kernel_size,
+        freq_pool_size=cfg.freq_pool_size,
+        gru_hidden_size=cfg.gru_hidden_size,
+        gru_layers=cfg.gru_layers,
+        bidirectional=cfg.bidirectional,
         dropout=cfg.dropout,
         use_batch_norm=cfg.use_batch_norm,
     ).to(device)
