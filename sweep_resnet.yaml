@@ -12,8 +12,8 @@ early_terminate:
   min_iter: 6
   eta: 3
 parameters:
-  model:
-    value: resnet18
+  model_arch:
+    value: "resnet18"
   epochs:
     value: 25
   batch_size:
