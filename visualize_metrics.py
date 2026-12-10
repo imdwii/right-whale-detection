@@ -10,13 +10,24 @@ from torch.utils.data import DataLoader
 from data import NARWClipDataset, load_split_metadata
 from model import LogSpecPreprocessor, build_model
 
-PROBABILITY_THRESHOLD = 0.9
+PROBABILITY_THRESHOLD = 0.75
 
 @torch.no_grad()
 def get_preds(ckpt_path: Path, val_df: pd.DataFrame, device: torch.device) -> pd.DataFrame:
     ckpt = torch.load(ckpt_path, map_location=device, weights_only=False)
     cfg_dict = dict(ckpt.get("config", {}))
-    cfg_dict.setdefault("model_arch", "resnet18")
+
+    # Resolve model architecture from 'model_arch', 'model', or checkpoint filename
+    arch = cfg_dict.get("model_arch") or cfg_dict.get("model")
+    if arch is None:
+        stem = ckpt_path.stem.lower()
+        for candidate in ("crnn", "cnn2d", "ast", "resnet18"):
+            if candidate in stem:
+                arch = candidate
+                break
+        else:
+            arch = "resnet18"
+    cfg_dict["model_arch"] = arch
     cfg = SimpleNamespace(**cfg_dict)
 
     pre = LogSpecPreprocessor(
@@ -151,8 +162,8 @@ def generate_report_plots(models: dict[str, Path], data_root: Path, out_dir: Pat
 if __name__ == "__main__":
     generate_report_plots(
         models={
-            "ResNet-18": Path(r"checkpoints\best_resnet18.pt"),
-            "AST": Path(r"checkpoints\best_ast.pt"),
+            "CNN2D": Path(r"checkpoints/best_cnn2d_fdiicmu1.pt"),
+            "CRNN": Path(r"checkpoints/best_crnn_g5e37224.pt"),
         },
         data_root=Path("data/whale_dataset/dataset/clips"),
     )
