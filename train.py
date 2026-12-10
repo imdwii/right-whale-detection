@@ -209,7 +209,7 @@ def train_model(
         preprocessor.train()
         running_loss = 0.0
 
-        # Iterate directly over train_loader (without enumerate) so `batch` is the dict from NARWClipDataset
+        # Iterate directly over train_loader so the dict is from NARWClipDataset
         for batch in train_loader:
             wav = batch["waveform"].to(device, non_blocking=True)
             labels = batch["label"].float().to(device, non_blocking=True)
