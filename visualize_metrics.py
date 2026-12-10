@@ -10,6 +10,8 @@ from torch.utils.data import DataLoader
 from data import NARWClipDataset, load_split_metadata
 from model import LogSpecPreprocessor, build_model
 
+PROBABILITY_THRESHOLD = 0.9
+
 @torch.no_grad()
 def get_preds(ckpt_path: Path, val_df: pd.DataFrame, device: torch.device) -> pd.DataFrame:
     ckpt = torch.load(ckpt_path, map_location=device, weights_only=False)
@@ -74,7 +76,7 @@ def generate_report_plots(models: dict[str, Path], data_root: Path, out_dir: Pat
     # Right: Stratified PR by SNR bin for each model
     snr_bins = [
         ("SNR < 0 dB", lambda d: d["snr"] < 0),
-        ("0–5 dB", lambda d: (d["snr"] >= 0) & (d["snr"] <= 5)),
+        ("0-5 dB", lambda d: (d["snr"] >= 0) & (d["snr"] <= 5)),
         ("SNR > 5 dB", lambda d: d["snr"] > 5),
     ]
     linestyles = ["-", "--", ":"]
@@ -116,14 +118,14 @@ def generate_report_plots(models: dict[str, Path], data_root: Path, out_dir: Pat
         recalls, counts = [], []
         for c in centers:
             sub = pos[pos["bin"] == c]
-            recalls.append((sub["prob"] >= 0.5).mean() if len(sub) > 0 else np.nan)
+            recalls.append((sub["prob"] >= PROBABILITY_THRESHOLD).mean() if len(sub) > 0 else np.nan)
             counts.append(len(sub))
         ax.plot(range(len(centers)), recalls, marker="o", linewidth=2, label=name)
 
     ax.set_xticks(range(len(centers)))
     ax.set_xticklabels([f"{lbl}\n(n={n})" for lbl, n in zip(tick_labels, counts)])
     ax.set_ylim(0, 1.05)
-    ax.set_ylabel("Detection Recall at p ≥ 0.5")
+    ax.set_ylabel(f"Detection Recall at p ≥ {PROBABILITY_THRESHOLD}")
     ax.set_xlabel("Received Signal-to-Noise Ratio (SNR)")
     ax.set_title("Upcall Detection Sensitivity Across SNR Regimes", fontweight="bold")
     ax.grid(True, alpha=0.3)
@@ -137,21 +139,20 @@ def generate_report_plots(models: dict[str, Path], data_root: Path, out_dir: Pat
     if len(preds_by_model) == 1:
         axes = [axes]
     for ax, (name, df) in zip(axes, preds_by_model.items()):
-        cm = confusion_matrix(df["label"], (df["prob"] >= 0.5).astype(int), normalize="true")
+        cm = confusion_matrix(df["label"], (df["prob"] >= PROBABILITY_THRESHOLD).astype(int), normalize="true")
         disp = ConfusionMatrixDisplay(cm, display_labels=["Background (0)", "Upcall (1)"])
         disp.plot(ax=ax, cmap="Blues", values_format=".2%", colorbar=False)
-        ax.set_title(f"{name} (Threshold = 0.5)", fontweight="bold")
+        ax.set_title(f"{name} (Threshold = {PROBABILITY_THRESHOLD})", fontweight="bold")
 
     fig.savefig(out_dir / "confusion_matrices.png", dpi=200)
     plt.close(fig)
     print(f"Saved report figures to {out_dir}/")
 
-
 if __name__ == "__main__":
     generate_report_plots(
         models={
-            "ResNet-18": Path(r"checkpoints\best_resnet18_n6otsvts.pt"),
-            "AST": Path(r"checkpoints\best_ast_2t59k8bk.pt"),
+            "ResNet-18": Path(r"checkpoints\best_resnet18.pt"),
+            "AST": Path(r"checkpoints\best_ast.pt"),
         },
         data_root=Path("data/whale_dataset/dataset/clips"),
     )
