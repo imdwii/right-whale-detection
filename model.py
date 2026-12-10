@@ -186,6 +186,106 @@ class NARWAST(nn.Module):
         cls_out = self.norm(encoded[:, 0])
         return self.head(cls_out)
 
+class CRNN(nn.Module):
+    def __init__(
+        self,
+        in_channels: int = 1,
+        conv_channels=(16, 32, 64),
+        kernel_size: int = 3,
+        freq_pool_size: int = 4,
+        gru_hidden_size: int = 64,
+        gru_layers: int = 1,
+        bidirectional: bool = True,
+        dropout: float = 0.3,
+        use_batch_norm: bool = True,
+    ):
+        super().__init__()
+
+        layers = []
+        current_channels = in_channels
+
+        # Convolutional feature extraction
+        for i, out_channels in enumerate(conv_channels):
+
+            layers.append(
+                nn.Conv2d(
+                    current_channels,
+                    out_channels,
+                    kernel_size=kernel_size,
+                    padding="same",
+                )
+            )
+
+            if use_batch_norm:
+                layers.append(nn.BatchNorm2d(out_channels))
+
+            layers.append(nn.ReLU())
+
+            # Preserve more of the time dimension
+            if i < 2:
+                layers.append(nn.MaxPool2d((2, 2)))
+            else:
+                layers.append(nn.MaxPool2d((2, 1)))
+
+            current_channels = out_channels
+
+        self.features = nn.Sequential(*layers)
+
+        # Reduce frequency dimension while preserving time
+        self.freq_pool = nn.AdaptiveAvgPool2d(
+            (freq_pool_size, None)
+        )
+
+        # Calculate input feature size for GRU
+        gru_input_size = current_channels * freq_pool_size
+
+        # Recurrent temporal feature extraction
+        self.gru = nn.GRU(
+            input_size=gru_input_size,
+            hidden_size=gru_hidden_size,
+            num_layers=gru_layers,
+            batch_first=True,
+            bidirectional=bidirectional,
+            dropout=dropout if gru_layers > 1 else 0.0,
+        )
+
+        gru_output_size = gru_hidden_size * (
+            2 if bidirectional else 1
+        )
+
+        # Binary classifier
+        self.classifier = nn.Sequential(
+            nn.Dropout(dropout),
+            nn.Linear(gru_output_size, 1),
+        )
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+
+        # Extract convolutional features
+        x = self.features(x)
+
+        # Reduce frequency dimension
+        x = self.freq_pool(x)
+
+        # (B, C, F, T)
+        B, C, F, T = x.shape
+
+        # Convert feature maps into time sequences
+        # (B, C, F, T) -> (B, T, C, F)
+        x = x.permute(0, 3, 1, 2)
+
+        # (B, T, C * F)
+        x = x.reshape(B, T, C * F)
+
+        # Learn temporal relationships
+        x, _ = self.gru(x)
+
+        # Average features across time
+        x = x.mean(dim=1)
+
+        # Return binary classification logit
+        return self.classifier(x)
+
 MODEL_REGISTRY = {
     "resnet18": lambda cfg: NARWResNet18(dropout=getattr(cfg, "dropout", 0.3)),
     "ast": lambda cfg: NARWAST(
@@ -203,6 +303,17 @@ MODEL_REGISTRY = {
         pool_size=getattr(cfg, "pool_size", 2),
         adaptive_pool_size=getattr(cfg, "adaptive_pool_size", 4),
         hidden_dim=getattr(cfg, "hidden_dim", 128),
+        dropout=getattr(cfg, "dropout", 0.3),
+        use_batch_norm=getattr(cfg, "use_batch_norm", True),
+    ),
+    "crnn": lambda cfg: CRNN(
+        in_channels=getattr(cfg, "in_channels", 1),
+        conv_channels=getattr(cfg, "conv_channels", (16, 32, 64)),
+        kernel_size=getattr(cfg, "kernel_size", 3),
+        freq_pool_size=getattr(cfg, "freq_pool_size", 4),
+        gru_hidden_size=getattr(cfg, "gru_hidden_size", 64),
+        gru_layers=getattr(cfg, "gru_layers", 1),
+        bidirectional=getattr(cfg, "bidirectional", True),
         dropout=getattr(cfg, "dropout", 0.3),
         use_batch_norm=getattr(cfg, "use_batch_norm", True),
     ),

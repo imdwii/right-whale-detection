@@ -53,6 +53,12 @@ DEFAULT_CONFIG = {
     "ast_num_layers": 4,
     "ast_patch_size": 16,
     "ast_patch_stride": 12,
+
+    # CRNN parameters
+    "freq_pool_size": 4,
+    "gru_hidden_size": 64,
+    "gru_layers": 1,
+    "bidirectional": True,
 }
 
 def seed_everything(seed: int = 42):
