@@ -272,7 +272,7 @@ def train_model(
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("--model_arch", type=str, default=None, help="resnet18 | ast")
+    parser.add_argument("--model_arch", type=str, default=None, help="resnet18 | ast | cnn2d | crnn")
     parser.add_argument("--epochs", type=int, default=None)
     args = parser.parse_args()
 
