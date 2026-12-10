@@ -1,11 +1,11 @@
-import random
 import argparse
-import wandb
+import random
 from pathlib import Path
 import numpy as np
 import pandas as pd
 import torch
 import torch.nn as nn
+import wandb
 from sklearn.metrics import average_precision_score, f1_score, roc_auc_score
 from torch.utils.data import DataLoader
 
@@ -19,8 +19,8 @@ DEFAULT_CONFIG = {
     "lr": 5e-4,
     "weight_decay": 1e-4,
 
+    # Spectrogram & augmentation parameters
     "n_fft": 256,
-    "dropout": 0.3,
     "hop_length": 32,
     "max_shift_s": 0.65,
     "noise_mix_prob": 0.65,
@@ -30,7 +30,7 @@ DEFAULT_CONFIG = {
     "time_mask_param": 12,
     "use_frame_median": True,
 
-    # CNN architecture
+    # Shared / CNN architecture
     "in_channels": 1,
     "conv_channels": [16, 32, 64],
     "kernel_size": 3,
@@ -39,13 +39,6 @@ DEFAULT_CONFIG = {
     "hidden_dim": 128,
     "dropout": 0.3,
     "use_batch_norm": True,
-
-     # Spectrogram parameters
-    "n_fft": 256,
-    "hop_length": 32,
-    "freq_mask_param": 10,
-    "time_mask_param": 12,
-    "use_frame_median": True,
 
     # AST-specific parameters
     "ast_embed_dim": 192,
@@ -103,7 +96,6 @@ def evaluate_stratified(
         "overall_f1": f1_score(res["label"], (res["prob"] >= threshold).astype(int)),
     }
 
-    # Stratified by deployment (A, B, C)
     ds_pr_aucs = []
     for ds in ["A", "B", "C"]:
         sub = res[res["dataset"] == ds]
@@ -115,23 +107,20 @@ def evaluate_stratified(
 
     metrics["macro_ds_pr_auc"] = float(np.mean(ds_pr_aucs)) if ds_pr_aucs else metrics["overall_pr_auc"]
 
-    # Split validation predictions into negative (non-whale) and positive (upcall) subsets
     neg = res[res["label"] == 0]
     pos = res[res["label"] == 1]
 
-    # Separate hard-negative evaluation on loud non-whale transients
     hard_neg = neg[neg["snr"] > 10.0]
     if len(hard_neg) > 0:
         metrics["hard_neg_gt_10dB_fpr"] = float((hard_neg["prob"] >= threshold).mean())
         metrics["hard_neg_gt_10dB_mean_prob"] = float(hard_neg["prob"].mean())
-        
-    # Stratified by SNR bin
+
     snr_bins = [
         ("lt_0dB", pos[pos["snr"] < 0]),
         ("0_to_5dB", pos[(pos["snr"] >= 0) & (pos["snr"] <= 5)]),
         ("gt_5dB", pos[pos["snr"] > 5]),
     ]
-    
+
     for bin_name, pos_sub in snr_bins:
         if len(pos_sub) > 0:
             eval_df = pd.concat([pos_sub, neg], ignore_index=True)
@@ -151,11 +140,15 @@ def train_model(
     run = wandb.init(project="right-whale-detection", config=merged_defaults)
     cfg = wandb.config
 
+    # Support sweeps passing 'model' instead of 'model_arch'
+    if "model" in cfg and ("model_arch" not in cfg or cfg.model_arch == DEFAULT_CONFIG["model_arch"]):
+        cfg.update({"model_arch": cfg["model"]}, allow_val_change=True)
+
     seed_everything(seed)
     checkpoint_dir.mkdir(parents=True, exist_ok=True)
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     use_amp = device.type == "cuda"
-    print(f"Training on device: {device}")
+    print(f"Training {cfg.model_arch} on device: {device}")
 
     train_df = load_split_metadata(data_root, split="train")
     val_df = load_split_metadata(data_root, split="val")
@@ -182,7 +175,7 @@ def train_model(
     )
 
     preprocessor = LogSpecPreprocessor(
-        n_fft=cfg.n_fft, 
+        n_fft=cfg.n_fft,
         hop_length=cfg.hop_length,
         freq_mask_param=cfg.freq_mask_param,
         time_mask_param=cfg.time_mask_param,
@@ -194,7 +187,6 @@ def train_model(
     criterion = nn.BCEWithLogitsLoss(pos_weight=pos_weight)
     optimizer = torch.optim.AdamW(model.parameters(), lr=cfg.lr, weight_decay=cfg.weight_decay)
 
-    # Linear warmup (2 epochs) stabilizes Transformer attention gradients before cosine decay
     warmup_epochs = min(2, cfg.epochs // 5)
     if warmup_epochs > 0:
         warmup = torch.optim.lr_scheduler.LinearLR(optimizer, start_factor=0.1, total_iters=warmup_epochs)
@@ -209,7 +201,6 @@ def train_model(
     best_sweep_score = -1.0
 
     for epoch in range(1, cfg.epochs + 1):
-        # Stop immediately if W&B Hyperband pruner flagged this trial
         if getattr(run, "stopped", False):
             print(f"[Pruned] Trial {run.id} terminated early at epoch {epoch}.")
             break
@@ -218,9 +209,10 @@ def train_model(
         preprocessor.train()
         running_loss = 0.0
 
-        for batch in enumerate(train_loader):
+        # Iterate directly over train_loader (without enumerate) so `batch` is the dict from NARWClipDataset
+        for batch in train_loader:
             wav = batch["waveform"].to(device, non_blocking=True)
-            labels = batch["label"].to(device, non_blocking=True)
+            labels = batch["label"].float().to(device, non_blocking=True)
 
             optimizer.zero_grad(set_to_none=True)
             with torch.amp.autocast("cuda", enabled=use_amp):
@@ -277,4 +269,4 @@ if __name__ == "__main__":
     args = parser.parse_args()
 
     overrides = {k: v for k, v in vars(args).items() if v is not None}
-    train_model()
+    train_model(cli_overrides=overrides)
