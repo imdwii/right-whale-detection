@@ -63,6 +63,63 @@ class NARWResNet18(nn.Module):
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         return self.backbone(x)
 
+class NARWAST(nn.Module):
+    """Lightweight Audio Spectrogram Transformer for (B, 1, F, T) spectrograms."""
+    def __init__(
+        self,
+        embed_dim: int = 192,
+        num_heads: int = 4,
+        num_layers: int = 4,
+        patch_size: int = 16,
+        patch_stride: int = 12,
+        dropout: float = 0.2,
+        max_patches: int = 512,
+    ):
+        super().__init__()
+        self.patch_embed = nn.Conv2d(
+            in_channels=1,
+            out_channels=embed_dim,
+            kernel_size=patch_size,
+            stride=patch_stride,
+        )
+        self.cls_token = nn.Parameter(torch.zeros(1, 1, embed_dim))
+        self.pos_embed = nn.Parameter(torch.zeros(1, max_patches + 1, embed_dim))
+        self.pos_drop = nn.Dropout(p=dropout)
+
+        encoder_layer = nn.TransformerEncoderLayer(
+            d_model=embed_dim,
+            nhead=num_heads,
+            dim_feedforward=embed_dim * 4,
+            dropout=dropout,
+            activation="gelu",
+            batch_first=True,
+            norm_first=True,
+        )
+        self.encoder = nn.TransformerEncoder(encoder_layer, num_layers=num_layers, enable_nested_tensor=False)
+        self.norm = nn.LayerNorm(embed_dim)
+        self.head = nn.Sequential(
+            nn.Dropout(p=dropout),
+            nn.Linear(embed_dim, 1),
+        )
+
+        nn.init.trunc_normal_(self.cls_token, std=0.02)
+        nn.init.trunc_normal_(self.pos_embed, std=0.02)
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        # x: (B, 1, F, T) -> (B, embed_dim, F_p, T_p)
+        patches = self.patch_embed(x)
+        # Flatten spatial patch grid -> (B, N_patches, embed_dim)
+        tokens = patches.flatten(2).transpose(1, 2)
+        B, N, _ = tokens.shape
+
+        cls_tokens = self.cls_token.expand(B, -1, -1)
+        tokens = torch.cat([cls_tokens, tokens], dim=1)
+        tokens = self.pos_drop(tokens + self.pos_embed[:, : N + 1, :])
+
+        encoded = self.encoder(tokens)
+        cls_out = self.norm(encoded[:, 0])
+        return self.head(cls_out)
+
 class CNN2D(nn.Module):
         def __init__(
             self,
