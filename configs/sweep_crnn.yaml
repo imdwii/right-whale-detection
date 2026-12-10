@@ -1,0 +1,104 @@
+name: CRNN_Sweep
+program: train.py
+method: bayes
+
+metric:
+  name: sweep_score
+  goal: maximize
+
+early_terminate:
+  type: hyperband
+  min_iter: 6
+  eta: 3
+
+parameters:
+  model:
+    value: crnn
+
+  epochs:
+    value: 25
+
+  batch_size:
+    values: [16, 32]
+
+  # CNN architecture
+  in_channels:
+    value: 1
+
+  conv_channels:
+    values:
+      - [16, 32]
+      - [16, 32, 64]
+      - [32, 64, 128]
+      - [32, 64, 128, 256]
+
+  kernel_size:
+    values: [3, 5]
+
+  use_batch_norm:
+    values: [true, false]
+
+  # GRU architecture
+  freq_pool_size:
+    values: [2, 4, 8]
+
+  gru_hidden_size:
+    values: [32, 64, 128]
+
+  gru_layers:
+    values: [1, 2]
+
+  bidirectional:
+    values: [true, false]
+
+  # Training parameters
+  lr:
+    distribution: log_uniform_values
+    min: 0.0001
+    max: 0.003
+
+  weight_decay:
+    distribution: log_uniform_values
+    min: 0.00001
+    max: 0.01
+
+  dropout:
+    distribution: uniform
+    min: 0.1
+    max: 0.5
+
+  # Spectrogram parameters
+  hop_length:
+    values: [16, 32]
+
+  # Audio augmentation
+  max_shift_s:
+    distribution: uniform
+    min: 0.4
+    max: 0.85
+
+  noise_mix_prob:
+    distribution: uniform
+    min: 0.3
+    max: 0.85
+
+  snr_min:
+    distribution: uniform
+    min: -12.0
+    max: -4.0
+
+  snr_max:
+    value: 4.0
+
+  freq_mask_param:
+    distribution: int_uniform
+    min: 4
+    max: 16
+
+  time_mask_param:
+    distribution: int_uniform
+    min: 6
+    max: 18
+
+  use_frame_median:
+    values: [true, false]
