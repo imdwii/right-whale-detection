@@ -39,12 +39,10 @@ class Conv1dPowerSpectrogram(nn.Module):
         return re.pow(2) + im.pow(2)
 
 def make_onnx_safe_preprocessor(pre: LogSpecPreprocessor) -> LogSpecPreprocessor:
-    # Swap torchaudio Spectrogram with pure-Conv1d real-valued power spectrogram
     n_fft = pre.spec.n_fft
     hop_length = pre.spec.hop_length
     pre.spec = Conv1dPowerSpectrogram(n_fft=n_fft, hop_length=hop_length, window=pre.spec.window)
 
-    # Patch both torch.median and torch.Tensor.median during forward trace
     orig_forward = pre.forward
 
     def onnx_forward(self, waveform: torch.Tensor) -> torch.Tensor:
@@ -70,6 +68,56 @@ def make_onnx_safe_preprocessor(pre: LogSpecPreprocessor) -> LogSpecPreprocessor
     pre.forward = types.MethodType(onnx_forward, pre)
     return pre
 
+def _adaptive_to_fixed_avgpool(in_hw: tuple[int, int], out_hw: tuple[int | None, int | None]) -> nn.AvgPool2d:
+    """
+    Converts AdaptiveAvgPool2d(out_hw) for a known 2D input shape (H_in, W_in) into an
+    equivalent fixed AvgPool2d(kernel_size, stride) supported by ONNX opset 17.
+    """
+    h_in, w_in = in_hw
+    h_out = h_in if out_hw[0] is None else out_hw[0]
+    w_out = w_in if out_hw[1] is None else out_hw[1]
+
+    stride_h = h_in // h_out
+    stride_w = w_in // w_out
+    kernel_h = h_in - (h_out - 1) * stride_h
+    kernel_w = w_in - (w_out - 1) * stride_w
+    return nn.AvgPool2d(kernel_size=(kernel_h, kernel_w), stride=(stride_h, stride_w))
+
+def make_onnx_safe_model(model: nn.Module, sample_spec: torch.Tensor) -> nn.Module:
+    """
+    Replaces every nn.AdaptiveAvgPool2d inside `model` with an exact fixed nn.AvgPool2d
+    calculated from the concrete 3.0s spectrogram dimensions so ONNX opset 17 exports cleanly.
+    """
+    replacements: dict[str, nn.Module] = {}
+    hooks = []
+
+    for name, mod in model.named_modules():
+        if isinstance(mod, nn.AdaptiveAvgPool2d):
+            out_size = mod.output_size if isinstance(mod.output_size, tuple) else (mod.output_size, mod.output_size)
+
+            def make_hook(mod_name: str, target_hw: tuple[int | None, int | None]):
+                def hook(_m, inputs, _outputs):
+                    _, _, h_in, w_in = inputs[0].shape
+                    replacements[mod_name] = _adaptive_to_fixed_avgpool((int(h_in), int(w_in)), target_hw)
+                return hook
+
+            hooks.append(mod.register_forward_hook(make_hook(name, out_size)))
+
+    with torch.no_grad():
+        model(sample_spec)
+
+    for h in hooks:
+        h.remove()
+
+    for mod_name, fixed_pool in replacements.items():
+        parts = mod_name.split(".")
+        parent = model
+        for part in parts[:-1]:
+            parent = getattr(parent, part)
+        setattr(parent, parts[-1], fixed_pool)
+
+    return model
+
 class EndToEndDetector(nn.Module):
     def __init__(self, preprocessor: nn.Module, classifier: nn.Module):
         super().__init__()
@@ -84,10 +132,19 @@ class EndToEndDetector(nn.Module):
 def export_checkpoint(ckpt_path: Path, out_onnx_path: Path):
     ckpt = torch.load(ckpt_path, map_location="cpu", weights_only=False)
     cfg_dict = dict(ckpt.get("config", {}))
-    cfg_dict.setdefault("model_arch", "resnet18")
+
+    arch = cfg_dict.get("model_arch") or cfg_dict.get("model")
+    if arch is None:
+        stem = ckpt_path.stem.lower()
+        for candidate in ("crnn", "cnn2d", "ast", "resnet18"):
+            if candidate in stem:
+                arch = candidate
+                break
+        else:
+            arch = "resnet18"
+    cfg_dict["model_arch"] = arch
     cfg = SimpleNamespace(**cfg_dict)
 
-    # Compute exact reference output from the original unmodified preprocessor
     ref_pre = LogSpecPreprocessor(
         n_fft=256,
         hop_length=getattr(cfg, "hop_length", 32),
@@ -109,12 +166,15 @@ def export_checkpoint(ckpt_path: Path, out_onnx_path: Path):
     model.load_state_dict(ckpt["model_state_dict"])
     model.eval()
 
-    ref_wrapper = EndToEndDetector(ref_pre, model).eval()
-    onnx_wrapper = EndToEndDetector(onnx_pre, model).eval()
-
     dummy_input = torch.randn(1, 3000, dtype=torch.float32)
     with torch.no_grad():
-        ref_prob = ref_wrapper(dummy_input).item()
+        sample_spec = onnx_pre(dummy_input)
+        ref_prob = EndToEndDetector(ref_pre, model).eval()(dummy_input).item()
+
+    onnx_model = make_onnx_safe_model(model, sample_spec)
+    onnx_wrapper = EndToEndDetector(onnx_pre, onnx_model).eval()
+
+    with torch.no_grad():
         onnx_prob = onnx_wrapper(dummy_input).item()
 
     assert abs(ref_prob - onnx_prob) < 1e-4, f"Parity mismatch: {ref_prob} vs {onnx_prob}"
@@ -138,3 +198,5 @@ def export_checkpoint(ckpt_path: Path, out_onnx_path: Path):
 if __name__ == "__main__":
     export_checkpoint(Path("checkpoints/best_resnet18.pt"), Path("models/resnet18.onnx"))
     export_checkpoint(Path("checkpoints/best_ast.pt"), Path("models/ast.onnx"))
+    export_checkpoint(Path("checkpoints/best_cnn2d_fdiicmu1.pt"), Path("models/cnn2d.onnx"))
+    export_checkpoint(Path("checkpoints/best_crnn_g5e37224.pt"), Path("models/crnn.onnx"))
