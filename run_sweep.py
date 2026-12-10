@@ -8,7 +8,7 @@ if __name__ == "__main__":
     parser.add_argument(
         "--config",
         type=str,
-        default="sweep.yaml"
+        default="configs/sweep_resnet.yaml"
     )
     parser.add_argument(
         "--count",
